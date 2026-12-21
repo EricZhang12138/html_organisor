@@ -140,6 +140,29 @@ test.describe("diagram editor", () => {
     await expect(page.locator(".shape")).toHaveCount(3);
   });
 
+  test("trash page lists, restores and purges", async ({ page, request }) => {
+    const name = `trashme-${Date.now()}.html`;
+    await request.post("/api/upload", { data: { folder: "", filename: name,
+      content: `<html><head><title>Trash Me</title></head><body>bye</body></html>` } });
+    await request.delete("/api/note?path=" + encodeURIComponent(name));
+    await page.goto("/?trash=1");
+    const row = page.locator(".trash-row", { hasText: "trashme-" });
+    await expect(row).toHaveCount(1);
+    await row.getByRole("button", { name: "Restore" }).click();
+    await expect(page.locator(".trash-row", { hasText: "trashme-" })).toHaveCount(0);
+    const lib = await (await request.get("/api/library")).json();
+    expect(lib.notes.some((note) => note.path === name)).toBe(true);   // it's back
+    // delete again, then purge forever through the confirm dialog
+    await request.delete("/api/note?path=" + encodeURIComponent(name));
+    await page.reload();
+    await page.locator(".trash-row", { hasText: "trashme-" })
+      .getByRole("button", { name: "Delete forever" }).click();
+    await page.locator(".modal").getByRole("button", { name: "Delete forever" }).click();
+    await expect(page.locator(".trash-row", { hasText: "trashme-" })).toHaveCount(0);
+    const trash = await (await request.get("/api/trash")).json();
+    expect(trash.items.some((it) => it.name === name)).toBe(false);    // gone for good
+  });
+
   test("export downloads an SVG of the diagram", async ({ page }) => {
     const downloadP = page.waitForEvent("download");
     await page.click("#exportBtn");

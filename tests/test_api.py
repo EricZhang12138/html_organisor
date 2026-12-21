@@ -201,6 +201,31 @@ class TrashTests(ApiTestCase):
         with open(os.path.join(app.LIBRARY, "a.html"), encoding="utf-8") as f:
             self.assertIn("newer body", f.read())               # untouched
 
+    def test_purge_one_and_all(self):
+        write_lib("one.html", NOTE % ("One", "x"))
+        write_lib("two.html", NOTE % ("Two", "x"))
+        s, r = self.req("DELETE", "/api/note?path=one.html")
+        tid1 = r["trashId"]
+        self.req("DELETE", "/api/note?path=two.html")
+        s, _ = self.req("DELETE", "/api/trash?id=" + tid1)
+        self.assertEqual(s, 200)
+        self.assertFalse(os.path.isdir(os.path.join(app.LIBRARY, ".trash", tid1)))
+        s, r = self.req("GET", "/api/trash")
+        self.assertEqual([it["name"] for it in r["items"]], ["two.html"])
+        s, r = self.req("DELETE", "/api/trash?all=1")
+        self.assertEqual(s, 200)
+        self.assertEqual(r["purged"], 1)
+        s, r = self.req("GET", "/api/trash")
+        self.assertEqual(r["items"], [])
+        s, _ = self.req("POST", "/api/restore", {"id": tid1})   # purged → unrestorable
+        self.assertEqual(s, 404)
+
+    def test_purge_bad_requests(self):
+        s, _ = self.req("DELETE", "/api/trash?id=nope")
+        self.assertEqual(s, 404)
+        s, _ = self.req("DELETE", "/api/trash")
+        self.assertEqual(s, 400)
+
     def test_restore_bogus_or_spent_id_404(self):
         s, _ = self.req("POST", "/api/restore", {"id": "nope"})
         self.assertEqual(s, 404)

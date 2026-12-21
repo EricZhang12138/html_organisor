@@ -284,6 +284,23 @@ def restore_from_trash(tid):
     return os.path.relpath(dest, LIBRARY).replace(os.sep, "/"), None
 
 
+def purge_trash(tid=None):
+    """Permanently delete one trashed item (tid) or everything (tid=None).
+    Returns the number of entries removed, or None if tid wasn't found."""
+    items = _trash_manifest()
+    if tid is None:
+        for e in items:
+            shutil.rmtree(os.path.join(_trash_dir(), e["id"]), ignore_errors=True)
+        _write_trash_manifest([])
+        return len(items)
+    entry = next((e for e in items if e["id"] == tid), None)
+    if entry is None:
+        return None
+    shutil.rmtree(os.path.join(_trash_dir(), tid), ignore_errors=True)
+    _write_trash_manifest([e for e in items if e["id"] != tid])
+    return 1
+
+
 def public_note(e):
     return {k: e[k] for k in ("path", "folder", "filename", "type", "title", "snippet", "size", "nests")}
 
@@ -432,6 +449,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._api_delete(qs)
             if parsed.path == "/api/folder":
                 return self._api_delete_folder(qs)
+            if parsed.path == "/api/trash":
+                return self._api_purge_trash(qs)
         except Exception as e:  # noqa: BLE001
             return self._json(400, {"error": str(e)})
         return self._json(404, {"error": "not found"})
@@ -511,6 +530,17 @@ class Handler(BaseHTTPRequestHandler):
     def _api_trash(self):
         items = sorted(_trash_manifest(), key=lambda e: e.get("deletedAt", ""), reverse=True)
         return self._json(200, {"items": items})
+
+    def _api_purge_trash(self, qs):
+        """Permanently delete one trashed item (?id=…) or everything (?all=1)."""
+        tid = qs.get("id", [None])[0]
+        if tid:
+            if purge_trash(tid) is None:
+                return self._json(404, {"error": "not in trash"})
+            return self._json(200, {"ok": True})
+        if qs.get("all", [""])[0]:
+            return self._json(200, {"ok": True, "purged": purge_trash(None)})
+        return self._json(400, {"error": "need id or all=1"})
 
     def _api_restore(self):
         data = self._body_json()

@@ -11,6 +11,7 @@ const state = {
   mode: "title",        // "title" | "content"
   scope: "current",     // "current" | "all"
   searchResults: null,  // array when a search is active, else null
+  trashItems: null,     // array when the Trash page is open, else null
 };
 
 const $ = (s) => document.querySelector(s);
@@ -273,6 +274,21 @@ function renderCrumb() {
   const c = $("#crumb");
   c.innerHTML = "";
 
+  if (state.trashItems) {
+    const back = el("a", null, "All notes");
+    back.onclick = () => navigate("");
+    c.append(back, el("span", "sep", "/"), el("span", null, "🗑 Trash"));
+    const n = state.trashItems.length;
+    if (n) {
+      const emptyBtn = el("button", "btn danger trash-empty-btn", "Empty trash");
+      emptyBtn.onclick = emptyTrash;
+      c.append(emptyBtn);
+    }
+    const hint = el("span", "hint", `${n} item${n === 1 ? "" : "s"}`);
+    c.append(hint);
+    return;
+  }
+
   if (state.searchResults) {
     const n = state.searchResults.length;
     c.append(el("span", null, `${n} result${n === 1 ? "" : "s"} for “${state.q}” `));
@@ -418,6 +434,11 @@ function renderGrid() {
   grid.innerHTML = "";
   empty.hidden = true;
 
+  if (state.trashItems) {
+    renderTrashPage(grid, empty);
+    return;
+  }
+
   if (state.searchResults) {
     if (!state.searchResults.length) {
       empty.hidden = false;
@@ -488,6 +509,7 @@ function renderNotes(grid, here) {
 function navigate(folder) {
   state.current = folder;
   state.searchResults = null;
+  state.trashItems = null;
   $("#search").value = "";
   state.q = "";
   // auto-expand ancestors
@@ -502,6 +524,7 @@ function render() {
   renderTree();
   renderCrumb();
   renderGrid();
+  $("#trashBtn").classList.toggle("active", !!state.trashItems);
 }
 
 /* ---- browser history: make ← / → move between views ---- */
@@ -509,6 +532,7 @@ let navApplying = false;   // true while restoring a view from popstate (suppres
 function viewUrl(st) {
   if (st.view === "map") return "?map=" + encodeURIComponent(st.path);
   if (st.view === "viewer") return "?note=" + encodeURIComponent(st.path);
+  if (st.view === "trash") return "?trash=1";
   return st.folder ? "?folder=" + encodeURIComponent(st.folder) : location.pathname;
 }
 function pushView(st) {
@@ -519,6 +543,7 @@ function stateFromLocation() {
   const p = new URLSearchParams(location.search);
   if (p.get("map")) return { view: "map", path: p.get("map") };
   if (p.get("note")) return { view: "viewer", path: p.get("note") };
+  if (p.get("trash")) return { view: "trash" };
   return { view: "library", folder: p.get("folder") || "" };
 }
 // Bring the UI to match a view descriptor without pushing a new history entry.
@@ -537,10 +562,15 @@ async function applyView(st) {
       if (mmap) await closeMindmap();
       const n = state.notes.find((x) => x.path === st.path);
       if (n) openViewer(n);
+    } else if (st.view === "trash") {
+      if (mmap) await closeMindmap();
+      if (!$("#viewer").hidden) closeViewer();
+      await openTrashView(false);
     } else {
       if (mmap) await closeMindmap();
       if (!$("#viewer").hidden) closeViewer();
       state.current = st.folder || "";
+      state.trashItems = null;
       render();
     }
   } finally { navApplying = false; }
@@ -558,6 +588,7 @@ async function runSearch() {
   const q = $("#search").value.trim();
   const seq = ++searchSeq;
   state.q = q;
+  if (q) state.trashItems = null;   // typing a query leaves the Trash page
   if (!q) { state.searchResults = null; render(); return; }
 
   if (state.mode === "title") {
@@ -764,16 +795,66 @@ function undoDeleteToast(label, trashIds) {
   if (!ids.length) return;
   showToast(label, "Undo", () => restoreTrash(ids));
 }
-// The Trash list: restore any earlier-deleted file/folder, newest first.
-async function openTrash() {
+/* ---- the Trash page: a dedicated view listing everything restorable ---- */
+const trashIcon = (it) => it.folder ? "📁" : (/\.mmap$/i.test(it.name) ? "🕸️" : "📄");
+const trashLabel = (it) => it.name.replace(/\.(mmap|html?)$/i, "");
+async function openTrashView(push = true) {
   const res = await fetch("/api/trash").then((r) => r.json()).catch(() => null);
-  const items = (res && res.items) || [];
-  if (!items.length) return void uiAlert("Trash is empty — nothing to restore.");
-  const icon = (it) => it.folder ? "📁" : (/\.mmap$/i.test(it.name) ? "🕸️" : "📄");
-  showMenu(Math.max(12, window.innerWidth / 2 - 160), 110, items.map((it) => ({
-    label: "↩ " + icon(it) + " " + it.name.replace(/\.(mmap|html?)$/i, "") + "  ·  " + (it.orig.includes("/") ? parentOf(it.orig) : "root"),
-    action: () => restoreTrash(it.id),
-  })));
+  state.trashItems = (res && res.items) || [];
+  state.searchResults = null;
+  state.q = "";
+  $("#search").value = "";
+  render();
+  if (push) pushView({ view: "trash" });
+}
+async function restoreFromTrashPage(it) {
+  await fetch("/api/restore", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: it.id }) }).catch(() => {});
+  await loadLibrary();
+  await openTrashView(false);
+  showToast(`Restored “${trashLabel(it)}”`);
+}
+async function purgeTrashItem(it) {
+  const what = it.folder ? "folder (and everything in it)" : "file";
+  if (!(await uiConfirm(`Permanently delete the ${what} “${trashLabel(it)}”?\n\nThis can't be undone.`,
+    { okLabel: "Delete forever", danger: true }))) return;
+  await fetch("/api/trash?id=" + encodeURIComponent(it.id), { method: "DELETE" }).catch(() => {});
+  openTrashView(false);
+}
+async function emptyTrash() {
+  const n = (state.trashItems || []).length;
+  if (!n) return;
+  if (!(await uiConfirm(`Permanently delete all ${n} item${n === 1 ? "" : "s"} in the trash?\n\nThis can't be undone.`,
+    { okLabel: "Empty trash", danger: true }))) return;
+  await fetch("/api/trash?all=1", { method: "DELETE" }).catch(() => {});
+  openTrashView(false);
+}
+function renderTrashPage(grid, empty) {
+  const items = state.trashItems;
+  if (!items.length) {
+    empty.hidden = false;
+    empty.innerHTML = `<div class="big">🗑</div>Trash is empty.`;
+    return;
+  }
+  const list = el("div", "trash-list");
+  for (const it of items) {
+    const row = el("div", "trash-row");
+    row.append(el("div", "trash-ico", trashIcon(it)));
+    const main = el("div", "trash-main");
+    main.append(el("div", "trash-name", trashLabel(it)));
+    let when = "";
+    try { when = new Date(it.deletedAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); } catch {}
+    main.append(el("div", "trash-meta",
+      `from ${it.orig.includes("/") ? parentOf(it.orig) : "All notes"}${when ? " · deleted " + when : ""}`));
+    row.append(main);
+    const restore = el("button", "btn", "↩ Restore");
+    restore.onclick = () => restoreFromTrashPage(it);
+    const purge = el("button", "btn danger", "Delete forever");
+    purge.onclick = () => purgeTrashItem(it);
+    row.append(restore, purge);
+    list.append(row);
+  }
+  grid.append(list);
 }
 
 async function renameNote(n) {
@@ -3156,7 +3237,7 @@ function init() {
   $("#fileInput").onchange = (e) => { uploadFiles(e.target.files); e.target.value = ""; };
   $("#newFolderBtn").onclick = newFolder;
   $("#newMapBtn").onclick = newMindmap;
-  $("#trashBtn").onclick = openTrash;
+  $("#trashBtn").onclick = () => openTrashView();
   $("#viewerBack").onclick = closeViewer;
   $("#viewerDelete").onclick = deleteViewing;
   $("#mapBack").onclick = closeMindmap;
@@ -3479,6 +3560,7 @@ function init() {
     if (inEditor && !$("#nestPanel").hidden) { closeNestPanel(); return; }
     if (inEditor) closeMindmap();
     else if (!$("#viewer").hidden) closeViewer();
+    else if (state.trashItems) navigate(state.current);
   });
   $("#nestClose").onclick = closeNestPanel;
   $("#nestDelete").onclick = (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); nestDeleteMenu(r.left, r.bottom + 4); };
