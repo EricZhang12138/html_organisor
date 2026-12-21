@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HTML Organiser</title>
+  <link rel="stylesheet" href="/web/style.css?v=5">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🗂️ HTML Organiser</div>
+
+    <div class="searchwrap">
+      <input id="search" class="search" type="search" placeholder="Search…" autocomplete="off">
+      <div class="seg" id="modeSeg" title="What to search">
+        <button data-mode="title" class="active">Title</button>
+        <button data-mode="content">Content</button>
+      </div>
+      <div class="seg" id="scopeSeg" title="Where to search">
+        <button data-scope="current" class="active">This folder</button>
+        <button data-scope="all">Everywhere</button>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button id="newFolderBtn" class="btn">New folder</button>
+      <button id="newMapBtn" class="btn">New diagram</button>
+      <button id="addBtn" class="btn primary">+ Add HTML</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="side-title">Folders</div>
+      <div id="tree" class="tree"></div>
+      <button id="trashBtn" class="trash-btn" title="Restore deleted files">🗑 Trash</button>
+    </aside>
+
+    <main class="content">
+      <div id="crumb" class="crumb"></div>
+      <div id="grid" class="grid"></div>
+      <div id="empty" class="empty" hidden></div>
+    </main>
+  </div>
+
+  <!-- Full-screen viewer -->
+  <div id="viewer" class="viewer" hidden>
+    <div class="viewer-bar">
+      <button id="viewerBack" class="btn">← Back</button>
+      <span id="viewerTitle" class="viewer-title"></span>
+      <a id="viewerOpen" class="btn" target="_blank" rel="noopener">Open in new tab ↗</a>
+      <button id="viewerDelete" class="btn danger">Delete</button>
+    </div>
+    <iframe id="viewerFrame" class="viewer-frame" src="about:blank"></iframe>
+  </div>
+
+  <!-- Diagram editor -->
+  <div id="mapEditor" class="mapedit" hidden>
+    <div class="mapedit-bar">
+      <button id="mapBack" class="btn">← Back</button>
+      <button id="mapUndo" class="btn btn-icon" title="Undo (⌘Z / Ctrl+Z)" disabled>↶</button>
+      <button id="mapRedo" class="btn btn-icon" title="Redo (⌘⇧Z / Ctrl+Y)" disabled>↷</button>
+      <span id="mapTitle" class="viewer-title"></span>
+      <label class="fill-pick" title="Fill colour of the selected shape">Fill
+        <input id="fillColor" type="color" value="#ffffff">
+      </label>
+      <div class="txt-fmt" title="Text formatting (selected shapes)">
+        <select id="fontFamily" title="Font">
+          <option value="sans">Sans</option>
+          <option value="serif">Serif</option>
+          <option value="mono">Mono</option>
+        </select>
+        <input id="fontSize" type="number" min="8" max="96" step="1" value="13" title="Font size">
+        <button id="boldBtn" class="btn btn-icon" title="Bold"><b>B</b></button>
+        <button id="italicBtn" class="btn btn-icon" title="Italic"><i>I</i></button>
+        <button id="underlineBtn" class="btn btn-icon" title="Underline"><span style="text-decoration:underline">U</span></button>
+        <select id="textLayout" title="Text layout / alignment">
+          <option value="center" selected>≡ Center</option>
+          <option value="left">To Left</option>
+          <option value="right">To Right</option>
+          <option value="bullet">• List</option>
+          <option value="numbered">1. List</option>
+        </select>
+        <input id="textColor" type="color" value="#1f2430" title="Text colour">
+      </div>
+      <label class="fill-pick" title="Line style for the selected arrow / new arrows">Line
+        <select id="lineStyle">
+          <option value="curved">Curved</option>
+          <option value="straight">Straight</option>
+          <option value="elbow">Elbow (90°)</option>
+        </select>
+      </label>
+      <select id="alignMenu" class="align-menu" title="Align / distribute selected shapes" disabled>
+        <option value="" selected>Align…</option>
+        <option value="left">Align left</option>
+        <option value="cx">Align center (H)</option>
+        <option value="right">Align right</option>
+        <option value="top">Align top</option>
+        <option value="cy">Align middle (V)</option>
+        <option value="bottom">Align bottom</option>
+        <option value="dist-h">Distribute horizontally</option>
+        <option value="dist-v">Distribute vertically</option>
+      </select>
+      <button id="dashBtn" class="btn btn-icon" title="Dotted outline (selected shapes)">⬚</button>
+      <button id="gridSnap" class="btn btn-icon" title="Snap to grid while dragging">⊞</button>
+      <button id="lassoBtn" class="btn btn-icon" title="Lasso select — draw a freeform boundary">◌</button>
+      <button id="zoomOut" class="btn btn-icon" title="Zoom out (⌘−)">−</button>
+      <span id="zoomLabel" class="mapstatus" style="min-width:44px;text-align:center;">100%</span>
+      <button id="zoomIn" class="btn btn-icon" title="Zoom in (⌘+)">+</button>
+      <button id="zoomFit" class="btn" title="Fit to content">Fit</button>
+      <span id="mapStatus" class="mapstatus"></span>
+      <button id="mapDelete" class="btn danger" title="Delete selection (Del)">Delete</button>
+    </div>
+    <div class="mapedit-body">
+      <aside id="shapesPanel" class="shapes-panel">
+        <button id="shapesTab" class="shapes-tab">Shapes</button>
+        <div id="shapesList" class="shapes-list"></div>
+        <button id="arrowsTab" class="shapes-tab">Arrows</button>
+        <div id="arrowsList" class="shapes-list"></div>
+      </aside>
+      <div id="shapesResizer" class="shapes-resizer" title="Drag to resize"></div>
+      <div id="mapCanvasWrap" class="mapcanvas-wrap">
+        <svg id="diagram" class="diagram" width="2400" height="1600" viewBox="0 0 2400 1600"></svg>
+        <textarea id="textEditor" class="text-editor" hidden autocomplete="off" wrap="off" spellcheck="false"></textarea>
+        <div id="richEditor" class="text-editor rich-editor" contenteditable="true" hidden spellcheck="false"></div>
+      </div>
+      <div id="nestResizer" class="nest-resizer" title="Drag to resize" hidden></div>
+      <div id="nestPanel" class="nest-panel" hidden>
+        <div class="nest-bar">
+          <span id="nestTitle" class="nest-title"></span>
+          <button id="nestDelete" class="btn btn-icon" title="Delete nested (unlink or delete file)">🗑</button>
+          <button id="nestOpenFull" class="btn btn-icon" title="Open in a new tab">↗</button>
+          <button id="nestClose" class="btn btn-icon" title="Close nested diagram">✕</button>
+        </div>
+        <iframe id="nestFrame" class="nest-frame" src="about:blank"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <!-- Drag-drop upload overlay -->
+  <div id="dropmask" class="dropmask" hidden><div>Drop .html files to add to this folder</div></div>
+
+  <input id="fileInput" type="file" accept=".html,.htm" multiple hidden>
+
+  <script src="/web/app.js?v=5"></script>
+</body>
+</html>

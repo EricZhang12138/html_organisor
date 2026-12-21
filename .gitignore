@@ -1,0 +1,7 @@
+# Personal notes live here — the library is user data, not part of the app
+library/
+
+__pycache__/
+*.pyc
+.DS_Store
+.claude/
