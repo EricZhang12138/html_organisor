@@ -520,6 +520,15 @@ body.thumb-mode #nestResizer { display: none !important; }
 .table-btn:hover circle { fill: var(--accent-soft); stroke: var(--accent); }
 .table-btn:hover line { stroke: var(--accent); }
 .info-dot { fill: #3b82f6; pointer-events: none; }
+/* container zones: a titled band over a translucent body */
+.container-bar { fill: rgba(100, 116, 139, .09); pointer-events: none; }
+.container-sep { stroke: rgba(100, 116, 139, .35); stroke-width: 1; pointer-events: none; }
+.container-title { font: 600 12.5px -apple-system, "Segoe UI", sans-serif; fill: #475569;
+  user-select: none; pointer-events: none; white-space: pre; }
+/* connector labels: a text pill riding the line's midpoint */
+.conn-label-bg { fill: #fff; stroke: #e2ded6; stroke-width: 1; }
+.conn-label { font: 600 12px -apple-system, "Segoe UI", sans-serif; fill: #3f4653;
+  user-select: none; pointer-events: none; white-space: pre; }
 .row-hit { fill: transparent; }                                  /* full-width hover target per row */
 .row-ctrls { opacity: 0; pointer-events: none; transition: opacity .08s; }
 .table-row:hover .row-ctrls { opacity: 1; pointer-events: auto; } /* reveal +/− on the hovered row */

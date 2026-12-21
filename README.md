@@ -31,6 +31,14 @@ It opens `http://localhost:8787` in your browser. `Ctrl+C` to stop.
    a plain **label**. Drag nodes to move; drag the ◦ handle onto another node to
    connect; right-click to delete. Changes auto-save. Create one with **New mindmap**.
 
+   Drawing helpers:
+   - **Connector labels** — double-click any arrow (or press Enter with it selected)
+     to put text on the line; the label rides the midpoint through reroutes.
+   - **Drag-out create** — drag from a shape's ◦ handle onto empty canvas and pick
+     the next shape from the menu; it lands there pre-connected, ready to type into.
+   - **Containers** — a titled zone that drags everything inside it along with it.
+     Drop shapes in or out to change membership; double-click the band to retitle.
+
 ## Right-click actions
 
 Right-click (Ctrl-click / two-finger) any note card, folder card, mind map, or sidebar

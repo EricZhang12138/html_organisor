@@ -146,6 +146,15 @@ class ScanLifecycleTests(unittest.TestCase):
         self.assertEqual(e["type"], "html")
         self.assertLessEqual(len(e["snippet"]), 220)
 
+    def test_scan_indexes_connector_labels(self):
+        doc = {"title": "Map", "shapes": [], "connectors": [
+            {"id": "c1", "a": {"x": 0, "y": 0}, "b": {"x": 9, "y": 9}, "label": "flows into"},
+            {"id": "c2"}, "junk", None]}
+        write_lib("m.mmap", json.dumps(doc))
+        app.scan()
+        with app._lock:
+            self.assertIn("flows into", app._cache["m.mmap"]["text"])
+
     def test_public_note_shape(self):
         write_lib("n.html", "<html><body>x</body></html>")
         app.scan()

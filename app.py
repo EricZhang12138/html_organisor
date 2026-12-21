@@ -136,6 +136,10 @@ def scan():
                                 labels.extend(str(v) for v in (r.get("t"), r.get("r"), r.get("info")) if v)
                             elif r:
                                 labels.append(str(r))
+                    conns = doc.get("connectors")
+                    for c in (conns if isinstance(conns, list) else []):
+                        if isinstance(c, dict) and c.get("label"):
+                            labels.append(str(c["label"]))
                     text = " ".join([title] + labels)
                     snippet = f"Diagram · {len(shapes)} shape(s)"
                     # child diagrams this one drills into (shape.nested = a child .mmap path)

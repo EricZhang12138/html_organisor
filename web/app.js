@@ -834,6 +834,7 @@ let mapSaveTimer = null;
 let selShapes = new Set();   // selected shape ids (multi-select)
 let selConns = new Set();    // selected connector ids
 let lastShapeClick = null;   // for manual double-click detection
+let lastConnClick = null;    // same, for connectors (double-click edits the label)
 let arrowStyle = { start: false, end: true, dash: "none", routing: "curved", head: 7 };   // style applied to new arrows
 
 /* ---- undo / redo (diagram-only snapshot history) -----------------------
@@ -939,8 +940,11 @@ function migrateConn(c, shapes) {
   const heads = { start: !!c.start, end: c.end !== false, dash: c.dash || "none" };
   if (c.a || c.b) {
     const clean = (ep) => ep && (ep.shape != null || typeof ep.x === "number") ? ep : null;
-    return { id, a: clean(c.a), b: clean(c.b),
+    const out = { id, a: clean(c.a), b: clean(c.b),
       waypoints: Array.isArray(c.waypoints) ? c.waypoints : [], routing: c.routing || "curved", ...heads };
+    if (c.head) out.head = c.head;   // arrowhead size must survive a reload
+    if (typeof c.label === "string" && c.label) out.label = c.label;
+    return out;
   }
   const a = c.from != null ? { shape: c.from, side: c.fromSide } : null;
   const b = c.to != null ? { shape: c.to, side: c.toSide } : null;
@@ -953,7 +957,10 @@ function migrateConn(c, shapes) {
     const p2 = b.side ? portPoint(sb, b.side) : center(sb);
     waypoints = [{ x: Math.round((p1.x + p2.x) / 2 + c.bend.dx / 2), y: Math.round((p1.y + p2.y) / 2 + c.bend.dy / 2) }];
   }
-  return { id, a, b, waypoints, routing: "curved", ...heads };
+  const out = { id, a, b, waypoints, routing: "curved", ...heads };
+  if (c.head) out.head = c.head;
+  if (typeof c.label === "string" && c.label) out.label = c.label;
+  return out;
 }
 
 async function openMindmap(item) {
@@ -1304,6 +1311,7 @@ const SHAPE_TYPES = [
   { kind: "sandbox", name: "Sandbox" },
   { kind: "table", name: "Table" },
   { kind: "dbtable", name: "DB Table" },
+  { kind: "container", name: "Container" },
   { kind: "text", name: "Text" },
 ];
 
@@ -1707,9 +1715,75 @@ function applyShapeDash(body, s) {
   if (s.dash === "dashed") body.setAttribute("stroke-dasharray", "7 5");
   else if (s.dash === "dotted") { body.setAttribute("stroke-dasharray", "1.5 5"); body.setAttribute("stroke-linecap", "round"); }
 }
+
+/* ---- container: a titled zone that drags its contents along with it ---- */
+const CONTAINER_BAR = 28;
+function containerEl(s) {
+  const g = svgEl("g", { class: "shape container" + (isShapeSel(s.id) ? " selected" : ""), "data-id": s.id });
+  const body = svgEl("rect", { x: s.x, y: s.y, width: s.w, height: s.h, rx: 10, class: "shape-body container-body" });
+  body.setAttribute("fill", s.fill || "#ffffff");
+  body.setAttribute("fill-opacity", "0.55");   // the zone tints, never hides, what's inside
+  body.setAttribute("stroke", s.stroke || "#94a3b8");
+  applyShapeDash(body, s);
+  g.append(body);
+  const clipId = "contclip-" + s.id, clip = svgEl("clipPath", { id: clipId });
+  clip.append(svgEl("rect", { x: s.x, y: s.y, width: s.w, height: s.h, rx: 10 }));
+  g.append(clip);
+  g.append(svgEl("rect", { x: s.x, y: s.y, width: s.w, height: CONTAINER_BAR, class: "container-bar", "clip-path": "url(#" + clipId + ")" }));
+  g.append(svgEl("line", { x1: s.x, y1: s.y + CONTAINER_BAR, x2: s.x + s.w, y2: s.y + CONTAINER_BAR, class: "container-sep", "clip-path": "url(#" + clipId + ")" }));
+  const t = svgEl("text", { x: s.x + 10, y: s.y + CONTAINER_BAR / 2, class: "container-title", "dominant-baseline": "central", "clip-path": "url(#" + clipId + ")", "xml:space": "preserve" });
+  t.textContent = s.title || "Container";
+  g.append(t);
+  if (s.nested) g.append(svgEl("circle", { cx: s.x + s.w - 9, cy: s.y + 9, r: 5, class: "nest-badge" }));
+  if (s.info) g.append(svgEl("circle", { cx: s.x + 9, cy: s.y + s.h - 9, r: 4, class: "info-dot" }));
+  wireShape(g, s);
+  return g;
+}
+// Everything geometrically inside a container (by centre point) — membership is
+// computed at drag time, so dropping a shape in or out needs no bookkeeping.
+function containedShapes(cont) {
+  return mmap.doc.shapes.filter((sh) => {
+    if (sh.id === cont.id) return false;
+    const c = center(sh);
+    return c.x >= cont.x && c.x <= cont.x + cont.w && c.y >= cont.y && c.y <= cont.y + cont.h;
+  });
+}
+// Edit the container's title in the band at the top (double-click, or Enter when selected).
+function editContainerTitle(s) {
+  const input = $("#textEditor");
+  input.value = s.title || "";
+  const inset = 2 * zoom;
+  input.style.left = (s.x + 8) * zoom + "px"; input.style.top = s.y * zoom + inset + "px";
+  input.style.width = (s.w - 16) * zoom + "px"; input.style.height = (CONTAINER_BAR * zoom - 2 * inset) + "px";
+  input.style.fontSize = (12.5 * zoom) + "px"; input.style.fontFamily = FONT_STACKS.sans;
+  input.style.fontWeight = "600"; input.style.fontStyle = "normal"; input.style.textDecoration = "none";
+  input.style.color = "#475569";
+  input.style.background = "#fff";
+  input.style.textAlign = "left"; input.style.lineHeight = ""; input.oninput = null;
+  input.style.whiteSpace = "pre"; input.setAttribute("wrap", "off");
+  input.hidden = false;
+  const g = $("#diagram").querySelector('[data-id="' + s.id + '"]');
+  const under = g && g.querySelector(".container-title");
+  if (under) under.style.visibility = "hidden";
+  const pre = cloneDoc();
+  const finish = (save) => {
+    input.onblur = null; input.onkeydown = null; input.hidden = true;
+    input.style.background = ""; input.style.textAlign = "";
+    if (save) { s.title = input.value; recordHistory(pre); scheduleMapSave(); }
+    renderDiagram();
+  };
+  input.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") { e.preventDefault(); finish(true); }
+    else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+  };
+  input.onblur = keepEditorOnTabSwitch(input, () => finish(true));
+  setTimeout(() => { input.focus(); input.select(); }, 0);
+}
 function shapeEl(s) {
   if (s.kind === "table") return tableEl(s);
   if (s.kind === "dbtable") return dbTableEl(s);
+  if (s.kind === "container") return containerEl(s);
   const g = svgEl("g", { class: "shape" + (isShapeSel(s.id) ? " selected" : ""), "data-id": s.id });
   for (const body of shapeBodies(s)) {
     const isRim = body.getAttribute("class") === "cyl-rim";
@@ -1797,6 +1871,11 @@ function buildShapesPanel() {
       svg.append(svgEl("line", { x1: 6, y1: 24, x2: 54, y2: 24, stroke: "#cbd5e1", "stroke-width": "1" }));
       svg.append(svgEl("circle", { cx: 49, cy: 19.5, r: 1.6, fill: "#c2703a" }));
       svg.append(svgEl("circle", { cx: 49, cy: 28.5, r: 1.6, fill: "#2f7dbf" }));
+    } else if (t.kind === "container") {
+      svg.append(svgEl("rect", { x: 6, y: 6, width: 48, height: 28, rx: 3, fill: "#fff", stroke: "#94a3b8", "stroke-width": "1.5" }));
+      svg.append(svgEl("line", { x1: 6, y1: 14, x2: 54, y2: 14, stroke: "#94a3b8", "stroke-width": "1" }));
+      svg.append(svgEl("rect", { x: 11, y: 18.5, width: 15, height: 10, rx: 2, fill: "#fff", stroke: "#cbd5e1", "stroke-width": "1" }));
+      svg.append(svgEl("rect", { x: 31, y: 18.5, width: 15, height: 10, rx: 2, fill: "#fff", stroke: "#cbd5e1", "stroke-width": "1" }));
     } else {
       for (const body of shapeBodies({ x: 6, y: 7, w: 48, h: 26, kind: t.kind })) {
         body.setAttribute("fill", body.getAttribute("class") === "cyl-rim" ? "none" : "#ffffff");
@@ -1962,10 +2041,14 @@ function connPath(routing, pts) {
   return d;
 }
 // Orthogonal (right-angle) routing with gently rounded corners — the clean "square" look.
-function elbowPath(pts) {
+function elbowVerts(pts) {
   const V = [pts[0]];
   const push = (p) => { const l = V[V.length - 1]; if (p.x !== l.x || p.y !== l.y) V.push(p); };
   for (let i = 1; i < pts.length; i++) { push({ x: pts[i].x, y: pts[i - 1].y }); push(pts[i]); }
+  return V;
+}
+function elbowPath(pts) {
+  const V = elbowVerts(pts);
   if (V.length < 2) return `M ${pts[0].x},${pts[0].y}`;
   const r = 10;
   let d = `M ${V[0].x},${V[0].y}`;
@@ -1980,6 +2063,21 @@ function elbowPath(pts) {
   return d;
 }
 
+// Point halfway along a vertex list (by arc length) — where a connector's label sits.
+function polylineMid(V) {
+  let total = 0;
+  const L = [];
+  for (let i = 0; i < V.length - 1; i++) { const d = Math.hypot(V[i + 1].x - V[i].x, V[i + 1].y - V[i].y); L.push(d); total += d; }
+  if (!total) return V[0];
+  let t = total / 2;
+  for (let i = 0; i < L.length; i++) {
+    if (t <= L[i]) { const k = L[i] ? t / L[i] : 0; return { x: V[i].x + (V[i + 1].x - V[i].x) * k, y: V[i].y + (V[i + 1].y - V[i].y) * k }; }
+    t -= L[i];
+  }
+  return V[V.length - 1];
+}
+const connLabelPos = (c, pts) => polylineMid(c.routing === "elbow" ? elbowVerts(pts) : pts);
+
 function connectorEl(c) {
   const pts = connPoints(c);
   if (!pts) return null;
@@ -1992,7 +2090,27 @@ function connectorEl(c) {
   if (c.dash === "dashed") visible.setAttribute("stroke-dasharray", "7 5");
   else if (c.dash === "dotted") { visible.setAttribute("stroke-dasharray", "2 6"); visible.setAttribute("stroke-linecap", "round"); }
   g.append(svgEl("path", { d, class: "conn-hit" }), visible);   // fat transparent hit area + visible line
-  g.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); additive(ev) ? toggleConn(c.id) : selectConn(c.id); });
+  if (c.label) {                     // label pill riding the line's midpoint
+    const mp = connLabelPos(c, pts);
+    const lw = measureText(c.label, "600 12px " + FONT_STACKS.sans);
+    const lg = svgEl("g", { class: "conn-label-g" });
+    lg.append(svgEl("rect", { x: mp.x - lw / 2 - 7, y: mp.y - 10, width: lw + 14, height: 20, rx: 6, class: "conn-label-bg" }));
+    const lt = svgEl("text", { x: mp.x, y: mp.y, class: "conn-label", "text-anchor": "middle", "dominant-baseline": "central", "xml:space": "preserve" });
+    lt.textContent = c.label;
+    lg.append(lt);
+    g.append(lg);
+  }
+  g.addEventListener("pointerdown", (ev) => {
+    ev.stopPropagation();
+    // Manual double-click (selection re-renders replace the element between clicks):
+    // two clicks on the same connector → edit its label.
+    const now = Date.now();
+    if (lastConnClick && lastConnClick.id === c.id && now - lastConnClick.t < 400) {
+      lastConnClick = null; ev.preventDefault(); editConnLabel(c); return;
+    }
+    lastConnClick = { id: c.id, t: now };
+    additive(ev) ? toggleConn(c.id) : selectConn(c.id);
+  });
   g.oncontextmenu = (ev) => {
     ev.preventDefault(); ev.stopPropagation();
     if (!isConnSel(c.id)) selectConn(c.id);
@@ -2010,6 +2128,7 @@ function connectorEl(c) {
     };
     const htick = (sz) => ((c.head || 7) === sz ? " ✓" : "");
     showMenu(ev.clientX, ev.clientY, [
+      { label: c.label ? "Edit label…" : "Add label…", action: () => editConnLabel(c) },
       { label: "Curved" + tick("curved"), action: () => setRouting("curved") },
       { label: "Straight" + tick("straight"), action: () => setRouting("straight") },
       { label: "Elbow" + tick("elbow"), action: () => setRouting("elbow") },
@@ -2177,6 +2296,7 @@ function wireShape(g, s) {
       if (s.nested) openNestPanel(s.nested, s.text || undefined);   // drill into the child
       else if (s.kind === "table") editTableCell(s, tableCellAt(s, svgPoint(e).y));   // edit the row under the cursor
       else if (s.kind === "dbtable") { const p = svgPoint(e); editDbCell(s, dbCellAt(s, p.x, p.y)); }
+      else if (s.kind === "container") editContainerTitle(s);
       else editText(s);
       return;
     }
@@ -2194,6 +2314,13 @@ function wireShape(g, s) {
     const start = svgPoint(e);
     const orig = new Map();
     for (const id of selShapes) { const sh = shapeById(id); if (sh) orig.set(id, { x: sh.x, y: sh.y }); }
+    // A container drags everything sitting inside it (membership grabbed at drag start).
+    for (const id of [...selShapes]) {
+      const sel = shapeById(id);
+      if (sel && sel.kind === "container") {
+        for (const m of containedShapes(sel)) if (!orig.has(m.id)) orig.set(m.id, { x: m.x, y: m.y });
+      }
+    }
     let moved = false;
     const move = (ev) => {
       const p = svgPoint(ev);
@@ -2234,6 +2361,9 @@ function wireShape(g, s) {
       } });
       items.push({ label: "Edit title…", action: () => editDbCell(s, "header") });
       items.push({ label: "Header colour…", action: () => { $("#fillColor").click(); } });
+    }
+    if (s.kind === "container") {
+      items.push({ label: "Edit title…", action: () => editContainerTitle(s) });
     }
     if (s.kind !== "text") {
       items.push({ label: "Change colour…", action: () => { $("#fillColor").click(); } });
@@ -2296,13 +2426,61 @@ function wireConnectDot(d, s, side) {
       if (!moved) return;                       // a click without dragging makes no arrow
       const p = svgPoint(ev);
       const target = shapeAtPoint(p);
-      const end = (target && target.id !== s.id)
-        ? { shape: target.id, side: nearestSide(target, p) }   // attach to a shape
-        : { x: Math.round(p.x), y: Math.round(p.y) };          // or leave the end floating
-      addConnector({ shape: s.id, side }, end);
+      if (target && target.id !== s.id) {                      // attach to a shape
+        addConnector({ shape: s.id, side }, { shape: target.id, side: nearestSide(target, p) });
+        return;
+      }
+      // Released on empty canvas → offer to create the next shape here, pre-connected
+      // (Lucid-style drag-out), or keep the plain floating arrow.
+      quickCreateMenu(s, side, p, ev.clientX, ev.clientY);
     };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
   });
+}
+
+// The drag-out menu: which shape to create at the arrow's loose end. The source's
+// own kind comes first (the common "next box in the chain" case).
+function quickCreateMenu(source, side, p, x, y) {
+  const kinds = [];
+  if (source.kind !== "container" && SHAPE_TYPES.some((t) => t.kind === source.kind)) kinds.push(source.kind);
+  for (const k of ["rect", "round", "ellipse", "diamond", "text"]) if (!kinds.includes(k)) kinds.push(k);
+  const name = (k) => (SHAPE_TYPES.find((t) => t.kind === k) || {}).name || k;
+  const items = kinds.slice(0, 6).map((k, i) => ({
+    label: (i === 0 && k === source.kind) ? "＋ " + name(k) + "  (same)" : "＋ " + name(k),
+    action: () => createConnectedShape(k, source, side, p),
+  }));
+  items.push({ label: "→ Floating arrow", action: () =>
+    addConnector({ shape: source.id, side }, { x: Math.round(p.x), y: Math.round(p.y) }) });
+  showMenu(x, y, items);
+}
+// Create a shape centred at `p`, connected from the source port — one undo entry
+// covers both, and the new shape opens straight into text editing.
+function createConnectedShape(kind, source, side, p) {
+  const pre = cloneDoc();
+  const isTable = kind === "table", isDb = kind === "dbtable";
+  const w = (isTable || isDb) ? 280 : (kind === "text" ? 120 : 150);
+  const h = (isTable || isDb) ? tableHeight({ rows: [1] }) : (kind === "text" ? 40 : 72);
+  const s = { id: rid("s"), kind, x: Math.round(p.x - w / 2), y: Math.round(p.y - h / 2), w, h,
+    fill: "#ffffff", stroke: "#334155" };
+  if (isTable) { s.title = "Group"; s.rows = [{ t: "" }]; }
+  else if (isDb) { s.title = "table"; s.headerColor = "#475569"; s.rows = [{ t: "" }]; }
+  else s.text = "";
+  if (kind === source.kind) {        // match the source's styling, like Lucid does
+    for (const k of ["fill", "stroke", "dash", "fontFamily", "fontSize", "textColor", "align"]) {
+      if (source[k] != null) s[k] = source[k];
+    }
+  }
+  mmap.doc.shapes.push(s);
+  mmap.doc.connectors.push({ id: rid("c"), a: { shape: source.id, side },
+    b: { shape: s.id, side: nearestSide(s, portPoint(source, side)) }, waypoints: [],
+    routing: arrowStyle.routing || "curved", start: arrowStyle.start, end: arrowStyle.end,
+    dash: arrowStyle.dash, head: arrowStyle.head || 7 });
+  recordHistory(pre);
+  selectShape(s.id);
+  scheduleMapSave();
+  if (isTable) editTableCell(s, "header");
+  else if (isDb) editDbCell(s, "header");
+  else editText(s);
 }
 
 // A blur handler that ignores losing focus to another tab/window/app: it keeps the
@@ -2453,6 +2631,48 @@ function editTableCell(s, which) {
   setTimeout(() => { input.focus(); input.select(); }, 0);
 }
 
+// Edit the text label riding a connector (double-click the line, Enter with it
+// selected, or the context menu). Committing an empty value removes the label.
+function editConnLabel(c) {
+  const pts = connPoints(c);
+  if (!pts) return;
+  const mp = connLabelPos(c, pts);
+  const input = $("#textEditor");
+  input.value = c.label || "";
+  const w = Math.max(120, measureText(input.value, "600 12px " + FONT_STACKS.sans) + 48);
+  input.style.left = (mp.x - w / 2) * zoom + "px";
+  input.style.top = (mp.y - 11) * zoom + "px";
+  input.style.width = w * zoom + "px";
+  input.style.height = 22 * zoom + "px";
+  input.style.fontSize = (12 * zoom) + "px"; input.style.fontFamily = FONT_STACKS.sans;
+  input.style.fontWeight = "600"; input.style.fontStyle = "normal"; input.style.textDecoration = "none";
+  input.style.color = "#3f4653";
+  input.style.background = "#fff";
+  input.style.textAlign = "center"; input.style.lineHeight = ""; input.oninput = null;
+  input.style.whiteSpace = "pre"; input.setAttribute("wrap", "off");
+  input.hidden = false;
+  const lg = $("#diagram").querySelector('[data-id="' + c.id + '"] .conn-label-g');
+  if (lg) lg.style.visibility = "hidden";
+  const pre = cloneDoc();
+  const finish = (save) => {
+    input.onblur = null; input.onkeydown = null; input.hidden = true;
+    input.style.background = ""; input.style.textAlign = "";
+    if (save) {
+      const v = input.value.trim();
+      if (v) c.label = v; else delete c.label;
+      recordHistory(pre); scheduleMapSave();
+    }
+    renderDiagram();
+  };
+  input.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") { e.preventDefault(); finish(true); }
+    else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+  };
+  input.onblur = keepEditorOnTabSwitch(input, () => finish(true));
+  setTimeout(() => { input.focus(); input.select(); }, 0);
+}
+
 /* ---- mutations ---- */
 function addShape(kind, center) {
   // A click (no explicit center) adds to whichever canvas is the active target; a
@@ -2460,22 +2680,25 @@ function addShape(kind, center) {
   if (!center && targetingNest()) { sendToNest({ t: "add", kind }); return; }
   const pre = cloneDoc();
   const c = center || viewCenter();
-  const isTable = kind === "table", isDb = kind === "dbtable";
-  const w = (isTable || isDb) ? 280 : (kind === "text" ? 120 : 150);
-  const h = (isTable || isDb) ? tableHeight({ rows: [1] }) : (kind === "text" ? 40 : 72);
+  const isTable = kind === "table", isDb = kind === "dbtable", isCont = kind === "container";
+  const w = (isTable || isDb) ? 280 : isCont ? 420 : (kind === "text" ? 120 : 150);
+  const h = (isTable || isDb) ? tableHeight({ rows: [1] }) : isCont ? 260 : (kind === "text" ? 40 : 72);
   const s = {
     id: rid("s"), kind, x: Math.round(c.x - w / 2), y: Math.round(c.y - h / 2), w, h,
-    fill: "#ffffff", stroke: "#334155",
+    fill: "#ffffff", stroke: isCont ? "#94a3b8" : "#334155",
   };
   if (isTable) { s.title = "Group"; s.rows = [{ t: "" }]; }
   else if (isDb) { s.title = "table"; s.headerColor = "#475569"; s.rows = [{ t: "" }]; }
+  else if (isCont) s.title = "Container";
   else s.text = kind === "text" ? "Text" : "";
-  mmap.doc.shapes.push(s);
+  if (isCont) mmap.doc.shapes.unshift(s);   // containers sit behind what they'll hold
+  else mmap.doc.shapes.push(s);
   recordHistory(pre);
   selectShape(s.id);
   scheduleMapSave();
   if (isTable) editTableCell(s, "header");
   else if (isDb) editDbCell(s, "header");
+  else if (isCont) editContainerTitle(s);
   else editText(s);
 }
 function addConnector(a, b) {
@@ -2652,7 +2875,8 @@ function dragSnap(orig, dx, dy) {
     if (o) { dx = Math.round((o.x + dx) / GRID) * GRID - o.x; dy = Math.round((o.y + dy) / GRID) * GRID - o.y; }
     return { dx, dy, guides: [] };
   }
-  const statics = mmap.doc.shapes.filter((s) => !selShapes.has(s.id));
+  // Not a snap target: anything moving in this drag (selection + container members).
+  const statics = mmap.doc.shapes.filter((s) => !orig.has(s.id) && !selShapes.has(s.id));
   let L = Infinity, T = Infinity, R = -Infinity, B = -Infinity;
   for (const [id, o] of orig) { const s = shapeById(id); if (!s) continue; L = Math.min(L, o.x); T = Math.min(T, o.y); R = Math.max(R, o.x + s.w); B = Math.max(B, o.y + s.h); }
   L += dx; R += dx; T += dy; B += dy;
@@ -3095,6 +3319,21 @@ function init() {
       const step = e.shiftKey ? 10 : 1;
       const d = { ArrowUp: [0, -step], ArrowDown: [0, step], ArrowLeft: [-step, 0], ArrowRight: [step, 0] }[e.key];
       if (d) nudge(d[0], d[1]);
+      return;
+    }
+    if (inEditor && !typing && e.key === "Enter" && !e.metaKey && !e.ctrlKey && selCount() === 1) {
+      e.preventDefault();          // Enter edits the selected shape's text / connector's label
+      if (selShapes.size === 1) {
+        const s = shapeById([...selShapes][0]);
+        if (!s) return;
+        if (s.kind === "table") editTableCell(s, "header");
+        else if (s.kind === "dbtable") editDbCell(s, "header");
+        else if (s.kind === "container") editContainerTitle(s);
+        else editText(s);
+      } else {
+        const c = mmap.doc.connectors.find((x) => selConns.has(x.id));
+        if (c) editConnLabel(c);
+      }
       return;
     }
     if (inEditor && !typing && (e.key === "Delete" || e.key === "Backspace") && selCount()) {
