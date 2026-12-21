@@ -36,8 +36,14 @@ It opens `http://localhost:8787` in your browser. `Ctrl+C` to stop.
      to put text on the line; the label rides the midpoint through reroutes.
    - **Drag-out create** — drag from a shape's ◦ handle onto empty canvas and pick
      the next shape from the menu; it lands there pre-connected, ready to type into.
-   - **Containers** — a titled zone that drags everything inside it along with it.
-     Drop shapes in or out to change membership; double-click the band to retitle.
+   - **Containers** — a titled zone that moves everything inside it (shapes, loose
+     arrow ends, bends) along with it. Grab the title band to move or select the
+     zone — its body is click-through, so lines and marquee-selection inside the
+     zone still work. Drop shapes in or out to change membership; double-click
+     the band to retitle.
+   - **Export** — the Export button downloads the diagram as a PNG (2×) or SVG.
+   - Undo history is saved per diagram, so ⌘Z still works after closing and
+     reopening a map (as long as the file wasn't changed elsewhere).
 
 ## Right-click actions
 
@@ -70,8 +76,10 @@ Point at a different library folder with `HTML_ORG_LIBRARY=/path/to/lib python3 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests
+python3 -m unittest discover -s tests        # backend (stdlib only)
+cd tests-ui && npm install && npx playwright test   # UI (drives real Chrome)
 ```
 
-Stdlib `unittest` only; runs against a throwaway temp library. CI (GitHub Actions)
-runs the suite on Python 3.10 and 3.13 plus a syntax check of the frontend JS.
+Both run against throwaway temp libraries. CI (GitHub Actions) runs the backend
+suite on Python 3.10 and 3.13, syntax-checks the frontend, and runs the
+Playwright UI suite in headless Chrome.

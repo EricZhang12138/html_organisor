@@ -899,6 +899,31 @@ function updateHistoryButtons() {
   if (r) r.disabled = !redoStack.length;
 }
 
+/* ---- cross-session undo: history survives closing the editor ----------- */
+const HIST_KEY = (p) => "htmlorg.hist." + p;
+function persistHistory() {
+  if (!mmap || mmap.loadFailed) return;
+  try {
+    const payload = JSON.stringify({ doc: mmap.doc, undo: undoStack.slice(-30), redo: redoStack.slice(-30) });
+    if (payload.length > 1500000) return void localStorage.removeItem(HIST_KEY(mmap.path));
+    localStorage.setItem(HIST_KEY(mmap.path), payload);
+  } catch {}   // quota/serialisation problems just mean no persisted history
+}
+function restoreHistory() {
+  if (!mmap || mmap.loadFailed) return;
+  try {
+    const raw = localStorage.getItem(HIST_KEY(mmap.path));
+    if (!raw) return;
+    const h = JSON.parse(raw);
+    // Only restore when the file is exactly as this history left it — an edit made
+    // outside this browser (or a stale snapshot) must not resurrect old stacks.
+    if (JSON.stringify(h.doc) !== JSON.stringify(mmap.doc)) return void localStorage.removeItem(HIST_KEY(mmap.path));
+    undoStack = Array.isArray(h.undo) ? h.undo : [];
+    redoStack = Array.isArray(h.redo) ? h.redo : [];
+    updateHistoryButtons();
+  } catch {}
+}
+
 const shapeById = (id) => mmap.doc.shapes.find((s) => s.id === id);
 const rid = (p) => p + Math.random().toString(36).slice(2, 9);
 const svgEl = (tag, attrs) => {
@@ -977,6 +1002,7 @@ async function openMindmap(item) {
   $("#mapStatus").textContent = loadFailed ? "⚠ Couldn't load — changes won't be saved" : "";
   $("#mapEditor").hidden = false;
   resetHistory();
+  restoreHistory();   // pick the undo/redo stacks back up if the file is unchanged
   zoom = 1;
   $("#diagram").setAttribute("width", 2400); $("#diagram").setAttribute("height", 1600);
   $("#diagram").style.backgroundSize = "26px 26px";
@@ -1997,7 +2023,11 @@ function pickArrowType(t) {
 function shapeAtPoint(p) {
   for (let i = mmap.doc.shapes.length - 1; i >= 0; i--) {
     const s = mmap.doc.shapes[i];
-    if (p.x >= s.x && p.x <= s.x + s.w && p.y >= s.y && p.y <= s.y + s.h) return s;
+    if (p.x < s.x || p.x > s.x + s.w || p.y < s.y || p.y > s.y + s.h) continue;
+    // A zone's interior is ordinary canvas (so drag-out create works inside it);
+    // arrows attach to the container itself only via its title band.
+    if (s.kind === "container" && p.y > s.y + CONTAINER_BAR) continue;
+    return s;
   }
   return null;
 }
@@ -2314,11 +2344,19 @@ function wireShape(g, s) {
     const start = svgPoint(e);
     const orig = new Map();
     for (const id of selShapes) { const sh = shapeById(id); if (sh) orig.set(id, { x: sh.x, y: sh.y }); }
-    // A container drags everything sitting inside it (membership grabbed at drag start).
+    // A container drags everything sitting inside it (membership grabbed at drag start):
+    // member shapes, plus any free arrow-ends and bend points lying in the zone.
+    const origPts = [];
     for (const id of [...selShapes]) {
       const sel = shapeById(id);
-      if (sel && sel.kind === "container") {
-        for (const m of containedShapes(sel)) if (!orig.has(m.id)) orig.set(m.id, { x: m.x, y: m.y });
+      if (!sel || sel.kind !== "container") continue;
+      for (const m of containedShapes(sel)) if (!orig.has(m.id)) orig.set(m.id, { x: m.x, y: m.y });
+      const inside = (p) => p.x >= sel.x && p.x <= sel.x + sel.w && p.y >= sel.y && p.y <= sel.y + sel.h;
+      for (const c of mmap.doc.connectors) {
+        for (const ep of [c.a, c.b]) {
+          if (ep && ep.shape == null && typeof ep.x === "number" && inside(ep)) origPts.push({ pt: ep, x: ep.x, y: ep.y });
+        }
+        for (const wp of (c.waypoints || [])) if (inside(wp)) origPts.push({ pt: wp, x: wp.x, y: wp.y });
       }
     }
     let moved = false;
@@ -2330,6 +2368,7 @@ function wireShape(g, s) {
       const snap = dragSnap(orig, dx, dy);
       dx = snap.dx; dy = snap.dy;
       for (const [id, o] of orig) { const sh = shapeById(id); if (sh) { sh.x = Math.round(o.x + dx); sh.y = Math.round(o.y + dy); } }
+      for (const o of origPts) { o.pt.x = Math.round(o.x + dx); o.pt.y = Math.round(o.y + dy); }
       renderDiagram();
       drawGuides(snap.guides);
     };
@@ -2862,6 +2901,94 @@ function fitToContent(align = "center") {
   }
 }
 
+/* ---- export: a standalone SVG / PNG of the current diagram ------------- */
+// The on-canvas SVG is styled by app CSS; a downloaded file has none of it, so the
+// classes used inside the diagram are re-declared here and inlined into the export.
+const EXPORT_CSS = `
+  text { font-family: -apple-system, "Segoe UI", sans-serif; }
+  .shape-body { stroke-width: 1.5; }
+  .shape-body.text { fill: transparent; stroke: none; }
+  .shape-text { font-size: 13px; fill: #1f2430; white-space: pre; }
+  .table-header { fill: #f1f5f9; }
+  .table-hsep { stroke: #334155; stroke-width: 1; }
+  .table-sep { stroke: #e2e8f0; stroke-width: 1; }
+  .table-title { font-weight: 700; font-size: 13px; fill: #1f2430; }
+  .table-row-text { font-size: 12.5px; fill: #334155; }
+  .dbtable-title { font-weight: 700; font-size: 13px; fill: #fff; }
+  .dbtable-field { font-weight: 600; font-size: 12.5px; fill: #1f2430; }
+  .dbtable-annot { font-size: 12px; fill: #64748b; }
+  .container-bar { fill: rgba(100,116,139,.09); }
+  .container-sep { stroke: rgba(100,116,139,.35); stroke-width: 1; }
+  .container-title { font-weight: 600; font-size: 12.5px; fill: #475569; }
+  .conn { stroke: #64748b; stroke-width: 2; fill: none; }
+  .conn-label-bg { fill: #fff; stroke: #e2ded6; stroke-width: 1; }
+  .conn-label { font-weight: 600; font-size: 12px; fill: #3f4653; }
+  .cyl-rim { fill: none; }
+`;
+function exportBBox() {
+  let L = Infinity, T = Infinity, R = -Infinity, B = -Infinity;
+  const take = (x, y) => { L = Math.min(L, x); T = Math.min(T, y); R = Math.max(R, x); B = Math.max(B, y); };
+  for (const s of mmap.doc.shapes) { take(s.x, s.y); take(s.x + s.w, s.y + s.h); }
+  for (const c of mmap.doc.connectors) {
+    const pts = connPoints(c);
+    if (pts) for (const p of pts) take(p.x, p.y);
+  }
+  if (L === Infinity) return null;
+  const pad = 40;
+  return { x: L - pad, y: T - pad, w: (R - L) + pad * 2, h: (B - T) + pad * 2 };
+}
+function buildExportSvg() {
+  const bb = exportBBox();
+  if (!bb) return null;
+  const clone = $("#diagram").cloneNode(true);
+  // Strip editor chrome: handles, hit areas, selection styling, in-app badges.
+  clone.querySelectorAll(".handle, .cdot, .seg-add, .wp-handle, .ep-handle, .marquee, .lasso, .smart-guide, .row-ctrls, .table-btn, .conn-hit, .nest-badge, .info-dot")
+    .forEach((n) => n.remove());
+  clone.querySelectorAll(".selected").forEach((n) => n.classList.remove("selected"));
+  clone.removeAttribute("style"); clone.removeAttribute("class"); clone.removeAttribute("id");
+  clone.setAttribute("xmlns", SVGNS);
+  clone.setAttribute("viewBox", `${bb.x} ${bb.y} ${bb.w} ${bb.h}`);
+  clone.setAttribute("width", bb.w);
+  clone.setAttribute("height", bb.h);
+  const style = document.createElementNS(SVGNS, "style");
+  style.textContent = EXPORT_CSS;
+  const bg = svgEl("rect", { x: bb.x, y: bb.y, width: bb.w, height: bb.h, fill: "#ffffff" });
+  clone.insertBefore(bg, clone.firstChild);
+  clone.insertBefore(style, clone.firstChild);
+  return { svg: new XMLSerializer().serializeToString(clone), w: bb.w, h: bb.h };
+}
+function downloadBlob(name, blob) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+}
+const exportFileStem = () =>
+  (mmap.doc.title || baseName(mmap.path).replace(/\.mmap$/i, "")).replace(/[/\\:]/g, "_");
+function exportSvgFile() {
+  const built = buildExportSvg();
+  if (!built) return void uiAlert("Nothing to export — the canvas is empty.");
+  downloadBlob(exportFileStem() + ".svg", new Blob([built.svg], { type: "image/svg+xml" }));
+}
+function exportPngFile(scale = 2) {
+  const built = buildExportSvg();
+  if (!built) return void uiAlert("Nothing to export — the canvas is empty.");
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(built.w * scale);
+    canvas.height = Math.round(built.h * scale);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob((blob) => { if (blob) downloadBlob(exportFileStem() + ".png", blob); }, "image/png");
+  };
+  img.onerror = () => uiAlert("PNG export failed — try SVG instead.");
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(built.svg);
+}
+
 let lassoMode = false;   // empty-canvas drag draws a freeform selection loop
 
 /* ---- snap to grid + alignment guides (while dragging shapes) ---- */
@@ -2955,6 +3082,7 @@ async function saveMap() {
     const out = await res.json().catch(() => null);
     if (!res.ok || !out || out.error) throw new Error((out && out.error) || "HTTP " + res.status);
     $("#mapStatus").textContent = "Saved ✓";
+    persistHistory();   // keep the stored undo/redo stacks in step with the file
   } catch (err) {
     $("#mapStatus").textContent = "⚠ Save failed";   // don't lie with "Saved ✓", don't block closing
   }
@@ -3203,6 +3331,14 @@ function init() {
   $("#zoomOut").onclick = () => applyZoom(zoom / 1.2);
   $("#zoomIn").onclick = () => applyZoom(zoom * 1.2);
   $("#zoomFit").onclick = fitToContent;
+  $("#exportBtn").onclick = (e) => {
+    if (!mmap) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    showMenu(r.left, r.bottom + 4, [
+      { label: "PNG (2×)", action: () => exportPngFile(2) },
+      { label: "SVG", action: () => exportSvgFile() },
+    ]);
+  };
   // ⌘-scroll / trackpad pinch → zoom toward the cursor; plain scroll stays normal pan.
   $("#mapCanvasWrap").addEventListener("wheel", (e) => {
     if (!(e.ctrlKey || e.metaKey)) return;

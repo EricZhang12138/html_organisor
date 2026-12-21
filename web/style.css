@@ -520,8 +520,10 @@ body.thumb-mode #nestResizer { display: none !important; }
 .table-btn:hover circle { fill: var(--accent-soft); stroke: var(--accent); }
 .table-btn:hover line { stroke: var(--accent); }
 .info-dot { fill: #3b82f6; pointer-events: none; }
-/* container zones: a titled band over a translucent body */
-.container-bar { fill: rgba(100, 116, 139, .09); pointer-events: none; }
+/* container zones: a titled band over a translucent body. The body is click-through
+   so lines and marquees inside the zone still work — grab the band to move/select. */
+.container-body { pointer-events: none; }
+.container-bar { fill: rgba(100, 116, 139, .09); cursor: grab; }
 .container-sep { stroke: rgba(100, 116, 139, .35); stroke-width: 1; pointer-events: none; }
 .container-title { font: 600 12.5px -apple-system, "Segoe UI", sans-serif; fill: #475569;
   user-select: none; pointer-events: none; white-space: pre; }

@@ -28,3 +28,18 @@ jobs:
       - name: JS syntax check
         # node is preinstalled on ubuntu runners; the frontend is dependency-free vanilla JS
         run: node --check web/app.js
+
+  ui-test:
+    # Playwright drives the real app in the runner's preinstalled Chrome
+    # (channel: "chrome" — no browser download needed).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Playwright
+        run: npm ci
+        working-directory: tests-ui
+
+      - name: Run UI tests
+        run: npx playwright test
+        working-directory: tests-ui
