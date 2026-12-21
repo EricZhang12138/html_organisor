@@ -1,5 +1,7 @@
 # HTML Organiser
 
+[![CI](https://github.com/EricZhang12138/html_organisor/actions/workflows/ci.yml/badge.svg)](https://github.com/EricZhang12138/html_organisor/actions/workflows/ci.yml)
+
 A tiny local app to store and browse self-contained HTML notes. No dependencies —
 Python standard library only.
 
@@ -56,3 +58,12 @@ html_organiser/
 Set a different port with `PORT=9000 python3 app.py`.
 Disable auto-opening the browser with `HTML_ORG_NO_OPEN=1 python3 app.py`.
 Point at a different library folder with `HTML_ORG_LIBRARY=/path/to/lib python3 app.py`.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests
+```
+
+Stdlib `unittest` only; runs against a throwaway temp library. CI (GitHub Actions)
+runs the suite on Python 3.10 and 3.13 plus a syntax check of the frontend JS.
