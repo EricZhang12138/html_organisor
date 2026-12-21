@@ -1,46 +1,16 @@
-"""Tests for the HTML Organiser server — stdlib only, like the app.
+"""Regression tests for previously-fixed bugs (corrupt-file handling, the
+rename data-loss path, save guards). Broader coverage lives in test_helpers.py,
+test_api.py and test_journey.py.
 
-Run with:  python3 -m unittest discover -s tests
-
-Everything runs against a throwaway temp library (never the real `library/`).
+Run everything with:  python3 -m unittest discover -s tests
 """
 
-import importlib.util
 import json
 import os
-import shutil
-import tempfile
-import threading
 import unittest
-import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-# The app binds its library path at import time, so point it at a temp dir first.
-_tmp = tempfile.TemporaryDirectory(prefix="htmlorg-test-lib-")
-os.environ["HTML_ORG_LIBRARY"] = _tmp.name
-
-_spec = importlib.util.spec_from_file_location("app", os.path.join(ROOT, "app.py"))
-app = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(app)
-
-
-def reset_library():
-    for name in os.listdir(app.LIBRARY):
-        p = os.path.join(app.LIBRARY, name)
-        shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
-    with app._lock:
-        app._cache.clear()
-
-
-def write_lib(rel, content):
-    p = os.path.join(app.LIBRARY, rel)
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8") as f:
-        f.write(content)
-    return p
+from common import app, reset_library, write_lib, ApiTestCase
 
 
 class UnitTests(unittest.TestCase):
@@ -135,40 +105,7 @@ class UnitTests(unittest.TestCase):
             self.assertEqual(json.load(f)["shapes"][0]["nested"], "sub2/child.mmap")
 
 
-class ApiTests(unittest.TestCase):
-    """End-to-end tests over HTTP against a live server on an ephemeral port."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
-        cls.base = "http://127.0.0.1:%d" % cls.server.server_address[1]
-        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
-        cls.thread.start()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.server.shutdown()
-        cls.server.server_close()
-
-    def setUp(self):
-        reset_library()
-
-    def req(self, method, path, body=None):
-        data = json.dumps(body).encode() if body is not None else None
-        headers = {"Content-Type": "application/json"} if data else {}
-        r = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
-        try:
-            with urllib.request.urlopen(r) as resp:
-                raw = resp.read()
-                return resp.status, (json.loads(raw) if raw else None)
-        except urllib.error.HTTPError as e:
-            raw = e.read()
-            e.close()
-            try:
-                return e.code, json.loads(raw)
-            except ValueError:
-                return e.code, raw
-
+class RegressionApiTests(ApiTestCase):
     def test_upload_and_library(self):
         s, r = self.req("POST", "/api/upload",
                         {"folder": "", "filename": "a.html",
