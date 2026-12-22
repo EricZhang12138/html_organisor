@@ -374,10 +374,19 @@ function folderCard(folder) {
   const card = el("div", "card folder");
   wireFolderCardDnD(card, folder);        // reorder among folders; a dropped note files inside
   const inner = el("div", "folder-inner");
-  inner.append(el("div", "ficon", "📁"));
+  const ficon = el("div", "ficon");
+  // two-tone folder: dark back + tab, lighter front pocket, thin fold highlight
+  ficon.innerHTML =
+    '<svg class="folder-art" viewBox="0 0 48 44" aria-hidden="true">' +
+    '<path class="fa-back" d="M7 8h10a2 2 0 0 1 1.7.9l1.8 2.6a2 2 0 0 0 1.7.9H41a3 3 0 0 1 3 3V33a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V11a3 3 0 0 1 3-3Z"/>' +
+    '<path class="fa-front" d="M4 17H44V33a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3Z"/>' +
+    '<path class="fa-shine" d="M4 17H44V19.4H4Z"/>' +
+    '</svg>';
+  inner.append(ficon);
   const meta = el("div");
   meta.append(el("div", "fname", baseName(folder)));
-  meta.append(el("div", "fcount", `${notesUnder(folder).length} notes`));
+  const fcount = notesUnder(folder).length;
+  meta.append(el("div", "fcount", `${fcount} note${fcount === 1 ? "" : "s"}`));
   inner.append(meta);
   card.append(inner);
   card.onclick = () => navigate(folder);
