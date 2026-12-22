@@ -26,6 +26,26 @@ const baseName = (f) => f.split("/").pop();
 // Encode each path segment so '#', '+', spaces, unicode, etc. survive in the URL.
 const noteUrl = (p) => "/library/" + p.split("/").map(encodeURIComponent).join("/");
 
+/* ----------------------------- icons ------------------------------------ */
+// Lucide-style stroke icons (no emoji). `iconSvg` → markup for innerHTML,
+// `icon()` → a live <svg> element. Colour/size follow CSS (stroke: currentColor).
+const ICONS = {
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/>',
+  diagram: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  library: '<path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/>',
+};
+const iconSvg = (name, cls) =>
+  `<svg class="icon${cls ? " " + cls : ""}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+function icon(name, cls) {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = iconSvg(name, cls);
+  return tpl.content.firstChild;
+}
+
 /* ----------------------------- api -------------------------------------- */
 async function loadLibrary() {
   const data = await fetch("/api/library").then((r) => r.json());
@@ -277,7 +297,10 @@ function renderCrumb() {
   if (state.trashItems) {
     const back = el("a", null, "All notes");
     back.onclick = () => navigate("");
-    c.append(back, el("span", "sep", "/"), el("span", null, "🗑 Trash"));
+    const trashCrumb = el("span");
+    trashCrumb.style.cssText = "display:inline-flex;align-items:center;gap:5px;";
+    trashCrumb.append(icon("trash"), document.createTextNode("Trash"));
+    c.append(back, el("span", "sep", "/"), trashCrumb);
     const n = state.trashItems.length;
     if (n) {
       const emptyBtn = el("button", "btn danger trash-empty-btn", "Empty trash");
@@ -364,17 +387,25 @@ function noteCard(n, showPath) {
   const body = el("div", "card-body");
   body.append(el("div", "card-title", n.title));
   if (n.snippet) body.append(el("div", "card-snippet", n.snippet));
-  if (showPath && n.folder) body.append(el("div", "card-path", "📁 " + n.folder));
+  if (showPath && n.folder) body.append(folderPath(n.folder));
 
   card.append(thumb, body);
   return card;
+}
+
+// "<folder icon> some/path" shown on cards surfaced outside their home folder.
+function folderPath(folder) {
+  const p = el("div", "card-path");
+  p.append(icon("folder"), el("span", null, folder));
+  return p;
 }
 
 function folderCard(folder) {
   const card = el("div", "card folder");
   wireFolderCardDnD(card, folder);        // reorder among folders; a dropped note files inside
   const inner = el("div", "folder-inner");
-  inner.append(el("div", "ficon", "📁"));
+  const ficon = el("div", "ficon"); ficon.append(icon("folder"));
+  inner.append(ficon);
   const meta = el("div");
   meta.append(el("div", "fname", baseName(folder)));
   meta.append(el("div", "fcount", `${notesUnder(folder).length} notes`));
@@ -408,7 +439,8 @@ function mindmapCard(item, showPath) {
   };
   // Live preview of the diagram, fit-to-content, loaded lazily (same pattern as HTML cards).
   const thumb = el("div", "thumb");
-  thumb.append(el("div", "placeholder", "🕸️"));   // shown until the preview loads
+  const ph = el("div", "placeholder"); ph.append(icon("diagram"));
+  thumb.append(ph);   // shown until the preview loads
   const frame = el("iframe");
   frame.setAttribute("scrolling", "no");
   frame.setAttribute("tabindex", "-1");
@@ -423,7 +455,7 @@ function mindmapCard(item, showPath) {
   title.append(el("span", "mm-tag", "DIAGRAM"), document.createTextNode(" " + item.title));
   body.append(title);
   body.append(el("div", "card-snippet", item.snippet || "Mind map"));
-  if (showPath && item.folder) body.append(el("div", "card-path", "📁 " + item.folder));
+  if (showPath && item.folder) body.append(folderPath(item.folder));
   card.append(thumb, body);
   return card;
 }
@@ -442,7 +474,7 @@ function renderGrid() {
   if (state.searchResults) {
     if (!state.searchResults.length) {
       empty.hidden = false;
-      empty.innerHTML = `<div class="big">🔍</div>No matches for “${escapeHtml(state.q)}”.`;
+      empty.innerHTML = `<div class="big">${iconSvg("search")}</div>No matches for “${escapeHtml(state.q)}”.`;
       return;
     }
     state.searchResults.forEach((n) => grid.append(itemCard(n, true)));
@@ -455,8 +487,8 @@ function renderGrid() {
   if (!subs.length && !here.length) {
     empty.hidden = false;
     empty.innerHTML = state.current === ""
-      ? `<div class="big">🗂️</div>Your library is empty.<br>Drag <b>.html</b> files anywhere, or use <b>+ Add HTML</b>.`
-      : `<div class="big">📂</div>This folder is empty.<br>Drop .html files here or use <b>+ Add HTML</b>.`;
+      ? `<div class="big">${iconSvg("library")}</div>Your library is empty.<br>Drag <b>.html</b> files anywhere, or use <b>+ Add HTML</b>.`
+      : `<div class="big">${iconSvg("inbox")}</div>This folder is empty.<br>Drop .html files here or use <b>+ Add HTML</b>.`;
     return;
   }
 
@@ -796,7 +828,7 @@ function undoDeleteToast(label, trashIds) {
   showToast(label, "Undo", () => restoreTrash(ids));
 }
 /* ---- the Trash page: a dedicated view listing everything restorable ---- */
-const trashIcon = (it) => it.folder ? "📁" : (/\.mmap$/i.test(it.name) ? "🕸️" : "📄");
+const trashIcon = (it) => it.folder ? "folder" : (/\.mmap$/i.test(it.name) ? "diagram" : "file");
 const trashLabel = (it) => it.name.replace(/\.(mmap|html?)$/i, "");
 async function openTrashView(push = true) {
   const res = await fetch("/api/trash").then((r) => r.json()).catch(() => null);
@@ -833,13 +865,14 @@ function renderTrashPage(grid, empty) {
   const items = state.trashItems;
   if (!items.length) {
     empty.hidden = false;
-    empty.innerHTML = `<div class="big">🗑</div>Trash is empty.`;
+    empty.innerHTML = `<div class="big">${iconSvg("trash")}</div>Trash is empty.`;
     return;
   }
   const list = el("div", "trash-list");
   for (const it of items) {
     const row = el("div", "trash-row");
-    row.append(el("div", "trash-ico", trashIcon(it)));
+    const ico = el("div", "trash-ico"); ico.append(icon(trashIcon(it)));
+    row.append(ico);
     const main = el("div", "trash-main");
     main.append(el("div", "trash-name", trashLabel(it)));
     let when = "";
@@ -1215,7 +1248,7 @@ function nestLinkExisting(s, x, y, kind = "mindmap") {
     openNestPanel(path, title);
   };
   const items = [];
-  if (kind === "html") items.push({ label: "📁 Choose from computer…", action: () => nestFromFile(s) });
+  if (kind === "html") items.push({ label: "Choose from computer…", action: () => nestFromFile(s) });
   for (const n of pool.slice(0, 50)) items.push({ label: n.title + (n.folder ? "  ·  " + n.folder : ""), action: () => link(n.path, n.title) });
   if (!items.length) return void uiAlert("No other diagrams to link yet — create one first.");
   showMenu(x, y, items);
@@ -1274,7 +1307,7 @@ async function unnestAndDelete(s) {
     });
   }
 }
-// The 🗑 button in the nested panel: offer unlink-only or delete-the-file for the open child.
+// The trash button in the nested panel: offer unlink-only or delete-the-file for the open child.
 function nestDeleteMenu(x, y) {
   const path = $("#nestFrame").dataset.path;
   if (!path) return;

@@ -3,12 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
   <title>HTML Organiser</title>
-  <link rel="stylesheet" href="/web/style.css?v=6">
+  <!-- Webfonts are progressive enhancement: offline, the system stack in style.css takes over. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="/web/style.css?v=7">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">🗂️ HTML Organiser</div>
+    <div class="brand">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>
+      HTML Organiser
+    </div>
 
     <div class="searchwrap">
       <input id="search" class="search" type="search" placeholder="Search…" autocomplete="off">
@@ -33,7 +41,10 @@
     <aside class="sidebar">
       <div class="side-title">Folders</div>
       <div id="tree" class="tree"></div>
-      <button id="trashBtn" class="trash-btn" title="Restore deleted files">🗑 Trash</button>
+      <button id="trashBtn" class="trash-btn" title="Restore deleted files">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+        Trash
+      </button>
     </aside>
 
     <main class="content">
@@ -46,9 +57,9 @@
   <!-- Full-screen viewer -->
   <div id="viewer" class="viewer" hidden>
     <div class="viewer-bar">
-      <button id="viewerBack" class="btn">← Back</button>
+      <button id="viewerBack" class="btn"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>Back</button>
       <span id="viewerTitle" class="viewer-title"></span>
-      <a id="viewerOpen" class="btn" target="_blank" rel="noopener">Open in new tab ↗</a>
+      <a id="viewerOpen" class="btn" target="_blank" rel="noopener">Open in new tab <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a>
       <button id="viewerDelete" class="btn danger">Delete</button>
     </div>
     <iframe id="viewerFrame" class="viewer-frame" src="about:blank"></iframe>
@@ -57,7 +68,7 @@
   <!-- Diagram editor -->
   <div id="mapEditor" class="mapedit" hidden>
     <div class="mapedit-bar">
-      <button id="mapBack" class="btn">← Back</button>
+      <button id="mapBack" class="btn"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>Back</button>
       <button id="mapUndo" class="btn btn-icon" title="Undo (⌘Z / Ctrl+Z)" disabled>↶</button>
       <button id="mapRedo" class="btn btn-icon" title="Redo (⌘⇧Z / Ctrl+Y)" disabled>↷</button>
       <span id="mapTitle" class="viewer-title"></span>
@@ -129,7 +140,7 @@
       <div id="nestPanel" class="nest-panel" hidden>
         <div class="nest-bar">
           <span id="nestTitle" class="nest-title"></span>
-          <button id="nestDelete" class="btn btn-icon" title="Delete nested (unlink or delete file)">🗑</button>
+          <button id="nestDelete" class="btn btn-icon" title="Delete nested (unlink or delete file)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></button>
           <button id="nestOpenFull" class="btn btn-icon" title="Open in a new tab">↗</button>
           <button id="nestClose" class="btn btn-icon" title="Close nested diagram">✕</button>
         </div>
@@ -143,6 +154,6 @@
 
   <input id="fileInput" type="file" accept=".html,.htm" multiple hidden>
 
-  <script src="/web/app.js?v=6"></script>
+  <script src="/web/app.js?v=7"></script>
 </body>
 </html>
